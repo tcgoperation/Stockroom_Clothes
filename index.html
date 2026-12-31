@@ -360,6 +360,9 @@
   .resupply-controls{display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:0 4px 6px;}
   .toolbar-top{display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:0 4px 4px;}
   .toolbar-top .chiprow{flex:1;}
+  .toolbar-top .scale-ctrl{margin-left:auto;} /* right side, with or without a filter beside it */
+  .toolbar-top .edit-cycle-wrap{flex:none; margin-left:auto;}
+  .toolbar-top .edit-cycle-wrap + .scale-ctrl{margin-left:0;} /* keeps the status button right beside them */
   /* Portrait-phone-only alternate toolbar layout (stacked location chips on
      the left, Rotate/scale on top-right, On Hold below them) — hidden here,
      swapped in for .resupply-toolbar-default below the phone-portrait
@@ -535,6 +538,10 @@
   .chip.checkmark-chip{width:64px; padding:0;}
   .chip.checkmark-chip.filter-unchecked{background:#E2766D; border-color:#E2766D; color:#fff;}
   .chip.checkmark-chip.filter-checked{background:#7CB88A; border-color:#7CB88A; color:#fff;}
+  /* Edit tab's status button — fixed width so it doesn't jump as it cycles */
+  .chip.edit-cycle-chip{width:126px; padding:0; font-family:inherit; font-size:22px; white-space:nowrap; cursor:pointer;}
+  .chip.edit-cycle-chip.filter-unchecked{background:#E2766D; border-color:#E2766D; color:#fff;}
+  .chip.edit-cycle-chip.filter-checked{background:#7CB88A; border-color:#7CB88A; color:#fff;}
   .chip.storage-all-chip{padding:0 20px; font-size:20px;} /* ~1/5 narrower than the default chip — used by the Storage, Display, and Request tabs' All filters, so they all match */
   .chip.chip-default-tab{height:48px; padding:0 20px; border-radius:18px; font-size:19px;}
   /* Hoodie New/Edit forms: compact size availability toggles. */
@@ -542,14 +549,13 @@
   #editSizesSection .chip[data-hoodie-size]{
     height:32px; padding:0 13px; border-radius:12px; font-size:12.5px;
   }
-  .btn-save{background:var(--ok);color:#fff;}
   .sheet-actions{display:flex;gap:10px;margin-top:8px;}
   .btn{font-family:'Inter';font-weight:600;font-size:13px;border:none;border-radius:9px;padding:11px 14px;flex:1;}
   .hat-request-btn{padding-top:16.5px; padding-bottom:16.5px;} /* 1.5x the base .btn's 11px vertical padding — Hat's Request button specifically */
   .btn-primary{background:var(--thread);color:#fff;}
   .btn-ghost{background:transparent;color:var(--thread);border:1.5px solid var(--thread);}
-  .btn-danger{background:var(--restock);color:#fff;}
-  .btn-ok{background:var(--ok);color:#fff;}
+  .btn-save,.btn-ok{background:#C6E2CF; color:#28523A; border:1.5px solid var(--ok); padding:9.5px 14px;}
+  .btn-danger{background:#F3CBC5; color:#7F2820; border:1.5px solid var(--restock); padding:9.5px 14px;}
   .btn-confirm{background:#B7D9C2; color:#2E7D32; border:1.5px solid #2E7D32;}
   /* Display popup's Update button specifically — 1.5x the base .btn size
      (font 13px→19.5px, padding scaled to match) so it reads as a genuinely
@@ -569,6 +575,8 @@
   .btn-check-toggle.on{background:var(--thread); border-color:var(--thread); color:#fff;}
   .btn-check-toggle:active{opacity:0.75;}
   .btn-wide3{flex:3;}
+  .sheet-actions.edit-actions{gap:5px; margin-top:-2px;}
+  .edit-actions .btn{box-sizing:border-box; height:48px; padding:0 14px; font-size:16px;}
 
   .upload-box{
     border:2px dashed var(--line); border-radius:12px; height:120px;
@@ -872,7 +880,7 @@
   }
   .btn-resupply{
     width:100%; background:#B7D9C2; color:#2E7D32; border:2px solid #2E7D32;
-    font-family:'Oswald'; font-weight:700; font-size:28px; letter-spacing:0.5px; text-transform:uppercase;
+    font-family:'Inter'; font-weight:600; font-size:22.5px; line-height:41.5px; /* same text as the Request popup's button; line-height keeps this button's height */
     padding:13px 0; border-radius:11px; margin-top:14px;
   }
   .btn-resupply:active{opacity:0.8;}
@@ -939,7 +947,8 @@
     content:''; position:absolute; top:-9px; left:12.5%; width:75%; height:1px;
     background:var(--line);
   }
-  .request-popup .btn-request-submit{font-family:'Oswald'; font-weight:700; font-size:clamp(19px, 3cqw, 24px); letter-spacing:0.5px; text-transform:uppercase;}
+  /* Request and Warehouse Update buttons: one look in every popup, matching Resupply */
+  .btn.btn-request-submit{box-sizing:border-box; height:52px; padding:0 14px; font-size:22.5px; line-height:1; border-width:2px;}
 
   .size-count-input::-webkit-outer-spin-button,.size-count-input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0;}
 
@@ -957,6 +966,18 @@
   .item-form .row2 .field.name-field{flex:5;}
   .item-form .row2 .field.type-field{flex:3;}
   .item-form-sizes .size-grid{gap:4px;}
+  /* A deactivated item: everything visible, nothing editable */
+  .item-form.locked{pointer-events:none; user-select:none; -webkit-user-select:none;}
+  .item-form.locked label{color:#A5A198;}
+  .item-form.locked input,.item-form.locked select,.item-form.locked .loc-row{
+    background:#E6E4DE; border-color:#D2CFC7; color:#8C8980; -webkit-text-fill-color:#8C8980; opacity:1;
+  }
+  .item-form.locked .loc-row.on{background:#BDB9B0; border-color:#BDB9B0; color:#fff; -webkit-text-fill-color:#fff;}
+  .item-form.locked .upload-box{border-color:#D2CFC7; background:#E6E4DE;}
+  .item-form.locked .upload-box img{filter:grayscale(1); opacity:0.55;}
+  .item-form.locked .size-loc-tab:not(.disabled){pointer-events:auto;} /* min counts can still be viewed per location */
+  .item-form.locked .chip,.item-form.locked button{background:#E6E4DE; border-color:#D2CFC7; color:#8C8980;}
+  .item-form.locked .chip.on{background:#BDB9B0; border-color:#BDB9B0; color:#fff;}
   /* Location tabs above the New/Edit item sizes grid — one tab per
      location, only clickable when that location is checked in the
      picker above. The size-loc-panel steppers below deliberately mirror
@@ -1010,6 +1031,17 @@
   .loc-row.on .chk{background:var(--thread);border-color:var(--thread);}
   .loc-row.on{background:var(--thread);border-color:var(--thread);color:#fff;}
   .loc-row.on span{color:#fff;}
+  /* New/Edit form: tick when the location is selected, cross when it isn't */
+  #newLocPicker .loc-row,#editLocPicker .loc-row{position:relative;}
+  #newLocPicker .loc-row::after,#editLocPicker .loc-row::after{
+    content:''; position:absolute; top:4px; right:5px; width:11px; height:11px; background:currentColor; opacity:0.55;
+    -webkit-mask:var(--loc-icon) center/contain no-repeat; mask:var(--loc-icon) center/contain no-repeat;
+    --loc-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='4.5' stroke-linecap='round'%3E%3Cpath d='M5 5L19 19M19 5L5 19'/%3E%3C/svg%3E");
+  }
+  #newLocPicker .loc-row.on::after,#editLocPicker .loc-row.on::after{
+    opacity:1;
+    --loc-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='3 13 9 19 21 6'/%3E%3C/svg%3E");
+  }
 </style>
 </head>
 <body>
@@ -1198,7 +1230,7 @@ const TRANSLATIONS = {
     sessionRefreshed:'Session refreshed — resyncing…', refreshed:'Refreshed', couldNotReach:'Could not reach the sheet', syncFailed:'Sync failed', synced:'Synced ',
     removeCategoryTitle:'Remove', removeCategoryBody1:'item/size row(s) use this category. Removing it will deactivate them (not delete) — you can restore from the sheet\'s Active column anytime.',
     cancel:'Cancel', deactivateAll:'Deactivate all', categoryRemoved:'Category removed',
-    newItemTitle:'New item', editItemTitle:'Edit item', deactivatedNotice:'This item is currently deactivated — hidden from Display/Storage/Resupply.',
+    newItemTitle:'New item', editItemTitle:'Edit item', deactivatedNotice:'This item is currently deactivated — hidden from every other tab. Reactivate it to make changes.',
     fieldName:'Name', fieldType:'Type', fieldLocation:'Location', chooseEllipsis:'Choose…',
     fieldSizesCheck:'Sizes check (minimum on display)', upload:'Upload', pickLocationFirstHint:'Select a location above to enter sizes for it.',
     fieldPriceSizesLabel:'Price & Sizes', fieldPrice:'Price', fieldSizesToggle:'Available Sizes', pickHoodieSize:'Select at least one size',
@@ -1251,7 +1283,7 @@ const TRANSLATIONS = {
     sessionRefreshed:'세션 새로고침됨 — 다시 동기화 중…', refreshed:'새로고침됨', couldNotReach:'시트에 연결할 수 없습니다', syncFailed:'동기화 실패', synced:'동기화됨 ',
     removeCategoryTitle:'삭제', removeCategoryBody1:'개의 품목/사이즈 행이 이 카테고리를 사용 중입니다. 삭제하면 비활성화됩니다(삭제 아님) — 시트의 Active 열에서 언제든 복원할 수 있습니다.',
     cancel:'취소', deactivateAll:'모두 비활성화', categoryRemoved:'카테고리가 삭제되었습니다',
-    newItemTitle:'새 품목', editItemTitle:'품목 편집', deactivatedNotice:'이 품목은 현재 비활성화되어 진열/재고/보충 탭에서 숨겨져 있습니다.',
+    newItemTitle:'새 품목', editItemTitle:'품목 편집', deactivatedNotice:'이 품목은 현재 비활성화되어 다른 탭에서 숨겨져 있습니다. 수정하려면 재활성화하세요.',
     fieldName:'이름', fieldType:'종류', fieldLocation:'매장', chooseEllipsis:'선택…',
     fieldSizesCheck:'사이즈 확인 (진열 최소 수량)', upload:'업로드', pickLocationFirstHint:'위에서 매장을 선택하면 해당 매장의 사이즈를 입력할 수 있습니다.',
     fieldPriceSizesLabel:'가격 및 사이즈', fieldPrice:'가격', fieldSizesToggle:'판매 가능한 사이즈', pickHoodieSize:'사이즈를 하나 이상 선택하세요',
@@ -1894,11 +1926,17 @@ function render(){
 function usesPriceFilter(type){
   return HOODIE_TYPES.includes(type);
 }
+// One button: each press moves on, All -> Active -> Inactive -> All.
+const EDIT_FILTER_CYCLE = ['all','active','inactive'];
 function editFilterChipsHtml(){
-  const opts = [['all',t('filterAll')],['active',t('filterActive')],['inactive',t('filterInactive')]];
-  return `<div class="chiprow">
-    ${opts.map(([v,label])=>`<div class="chip ${editFilter===v?'on':''}" onclick="setEditFilter('${v}')">${label}</div>`).join('')}
+  const label = { all:t('filterAll'), active:t('filterActive'), inactive:t('filterInactive') }[editFilter];
+  const stateClass = editFilter==='active' ? ' filter-checked' : editFilter==='inactive' ? ' filter-unchecked' : '';
+  return `<div class="chiprow edit-cycle-wrap">
+    <button type="button" id="editFilterCycle" class="chip edit-cycle-chip${stateClass}" onclick="cycleEditFilter()">${label}</button>
   </div>`;
+}
+function cycleEditFilter(){
+  setEditFilter(EDIT_FILTER_CYCLE[(EDIT_FILTER_CYCLE.indexOf(editFilter)+1) % EDIT_FILTER_CYCLE.length]);
 }
 function setEditFilter(v){ editFilter=v; render(); }
 // Display tab's checked filter: an "All" chip (resets to no filter) plus a
@@ -4344,9 +4382,16 @@ async function onDragEnd(e){
   cardEl.removeEventListener('pointermove', onDragMove);
   cardEl.removeEventListener('pointerup', onDragEnd);
   cardEl.removeEventListener('pointercancel', onDragEnd);
-  const { orderedKeys } = dragReorder;
+  const visibleKeys = dragReorder.orderedKeys;
   const code = locationFilter;
   dragReorder = null;
+  // With a filter on, only some of this type's cards were on screen. Put the
+  // new order into the slots those cards already held in the full list, so
+  // the hidden ones keep their places instead of being mixed up.
+  const visible = new Set(visibleKeys);
+  let nextVisible = 0;
+  const orderedKeys = applyCustomOrder(buildGroups(rows).filter(g=>matchesFilters(g, true)), code)
+    .map(g=> visible.has(g.key) ? visibleKeys[nextVisible++] : g.key);
 
   // Commit: assign fresh sequential order values (spaced by 10, leaving
   // room to slot new items in later without renumbering everything) to
@@ -4489,9 +4534,9 @@ function openEditGroup(key){
   openSheetHtml(`
     <h2>${t('editItemTitle')}</h2>
     ${isActive?'':`<div class="desc" style="color:var(--restock);font-weight:600;">${t('deactivatedNotice')}</div>`}
-    <div class="item-form">
+    <div class="item-form${isActive?'':' locked'}">
       <div class="item-form-photo">
-        <div class="upload-box" id="uploadBox" onclick="triggerFilePick('edit')">
+        <div class="upload-box" id="uploadBox" ${isActive?`onclick="triggerFilePick('edit')"`:''}>
           ${g.photo?`<img src="${esc(g.photo)}">`:`<span id="uploadHint">${t('upload')}</span>`}
         </div>
       </div>
@@ -4516,21 +4561,24 @@ function openEditGroup(key){
         </div>
       </div>
     </div>
-    <div class="sheet-actions">
+    <div class="sheet-actions edit-actions">
       ${isActive
-        ? `<button class="btn btn-danger" onclick="confirmSetActive('${escJs(key)}',false)">${t('deactivate')}</button>`
-        : `<button class="btn btn-ok" onclick="confirmSetActive('${escJs(key)}',true)">${t('reactivate')}</button>`}
-      <button class="btn btn-save" onclick="submitEditGroup()">${t('save')}</button>
+        ? `<button class="btn btn-danger" onclick="confirmSetActive('${escJs(key)}',false)">${t('deactivate')}</button>
+      <button class="btn btn-save" onclick="submitEditGroup()">${t('save')}</button>`
+        : `<button class="btn btn-danger" onclick="confirmDeleteGroup('${escJs(key)}')">${t('deleteItemBtn')}</button>
+      <button class="btn btn-ok" onclick="confirmSetActive('${escJs(key)}',true)">${t('reactivate')}</button>`}
     </div>
-    ${isActive?'':`<div class="sheet-actions" style="margin-top:10px;">
-      <button class="btn btn-danger" style="flex:1;" onclick="confirmDeleteGroup('${escJs(key)}')">${t('deleteItemBtn')}</button>
-    </div>`}
   `, 'display');
+  if(!isActive){
+    // Locked until reactivated. pointer-events alone would still let a
+    // keyboard reach the fields, so they are really disabled too.
+    document.querySelectorAll('#sheetContent .item-form input, #sheetContent .item-form select, #sheetContent .item-form button').forEach(el=>{ el.disabled = true; });
+  }
 }
 async function submitEditGroup(){
   const groups = allGroups();
   const g = groups.find(x=>x.key===editingGroupKey);
-  if(!g) return;
+  if(!g || !groupIsActive(g)) return; // a deactivated item must be reactivated before it can be edited
   const name = document.getElementById('editName').value.trim();
   const type = document.getElementById('editType').value.trim();
   const duplicate = findDuplicateItemGroup(name, type, editingGroupKey);
