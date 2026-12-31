@@ -1080,7 +1080,13 @@
 <script>
 /* ============================= STATE ============================= */
 const LS_KEY = 'stockroom_tracker_v3';
-const DEFAULT_API_URL = 'https://script.google.com/macros/s/AKfycbxub0ELWlTtl-_6WWQLMd_wJDTD3_WbBs6XGdxuKErgDsaRuC_p2cF7mRKC7Lv-5jOyPg/exec';
+const DEFAULT_API_URL = 'https://script.google.com/macros/s/AKfycbzdolAJA-yWE4Y54yhO9-p9nCXgPEmbKz4EhdpwwgZPlSBkhJyJZ2u2DZIKRBbUxAGr1A/exec'; // <- the /exec URL of the Apps Script deployment on the NEW Google account
+// Backends this app has moved away from. Every device saves the address it
+// used last, so without this list it would keep writing to the old sheet
+// even after DEFAULT_API_URL changes. A saved address found here is replaced.
+const RETIRED_API_URLS = [
+  'https://script.google.com/macros/s/AKfycbxub0ELWlTtl-_6WWQLMd_wJDTD3_WbBs6XGdxuKErgDsaRuC_p2cF7mRKC7Lv-5jOyPg/exec'
+];
 const LOCS = [{code:'T',name:'Tangle'},{code:'P',name:'Parkway'},{code:'B',name:'Bears'}];
 const SIZES = ['XS','S','M','L','XL','XXL','XXXL'];
 const SIZE_COLORS = {
@@ -1370,6 +1376,10 @@ function loadState(){
     const raw = localStorage.getItem(LS_KEY);
     if(raw){
       const s = JSON.parse(raw);
+      if(s.apiUrl && RETIRED_API_URLS.includes(String(s.apiUrl).trim())){
+        s.apiUrl = DEFAULT_API_URL;
+        try{ localStorage.setItem(LS_KEY, JSON.stringify(s)); }catch(e){}
+      }
       if(s.apiUrl){
         s.uiScale = Math.max(0.3, Math.min(1.2, Number(s.uiScale) || 1));
         s.language = s.language || 'en';
@@ -1582,6 +1592,11 @@ function toast(msg, isError){
   t.classList.add('show');
   setTimeout(()=>t.classList.remove('show'), isError?4200:1700);
 }
+// For text placed inside a quoted string in an inline handler, e.g.
+// onclick="open('${escJs(key)}')". The browser decodes HTML escapes BEFORE
+// running the code, so esc() alone let an apostrophe in an item name end the
+// string early and the tap silently did nothing.
+function escJs(s){ return esc(String(s==null?'':s).replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/\r?\n/g,'\\n')); }
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function sameId(a,b){ return String(a)===String(b); } // IDs are opaque strings now (base number + letter suffix, e.g. "25a") — always compared as text, never as numbers
 
@@ -1983,7 +1998,7 @@ function requestCardHtml(g){
   const priceBadge = priceVal>0 ? `<div class="request-price-badge">$${priceVal.toFixed(2)}</div>` : '';
   const scopeArg = scopeSizes ? `,'${scopeSizes.join(',')}'` : '';
   const isHatCard = g.type === 'Hat';
-  const clickHandler = isHatCard ? `openHatRequestCheck('${esc(g.key)}')` : `openRequestCheck('${esc(g.key)}'${scopeArg})`;
+  const clickHandler = isHatCard ? `openHatRequestCheck('${escJs(g.key)}')` : `openRequestCheck('${escJs(g.key)}'${scopeArg})`;
   return `
     <div class="card${inactive?' inactive-card':''}${requested?' requested-tint':''}${pending?' card-pending':''}" data-group-key="${esc(g.key)}" ${pending?'':`onclick="${clickHandler}"`}>
       <div class="photo">${photo}</div>
@@ -2171,7 +2186,7 @@ function cardHtml(g){
   // synchronized — closer to the organic look of iOS's home screen wobble.
   const jiggleStyle = inReorderMode ? ` style="animation-delay:-${(Math.random()*0.26).toFixed(2)}s;"` : '';
   return `
-    <div class="card${inactive?' inactive-card':''}${checked?' session-checked':''}${pending?' card-pending':''}" data-group-key="${esc(g.key)}"${jiggleStyle} ${(pending||inReorderMode)?'':`onclick="openGroup('${esc(g.key)}')"`}>
+    <div class="card${inactive?' inactive-card':''}${checked?' session-checked':''}${pending?' card-pending':''}" data-group-key="${esc(g.key)}"${jiggleStyle} ${(pending||inReorderMode)?'':`onclick="openGroup('${escJs(g.key)}')"`}>
       <div class="photo">${photo}</div>
       <div class="status-dot ${status}"></div>
       ${locBadge}
@@ -2187,7 +2202,7 @@ function storageCardHtml(row){
   const need = Math.max(0, Number(row[MIN_COUNT_FIELD_BY_CODE[locationFilter]]||0) - Number(row[displayField]||0) - Number(row[ON_HOLD_FIELD_BY_CODE[locationFilter]]||0));
   const pending = pendingSubmitIds.has(String(row.ID));
   return `
-    <div class="card storage-card${pending?' card-pending':''}" data-card-key="${esc(row.ID)}" style="border-color:${color}; box-shadow:0 0 0 3px ${color}55;" ${pending?'':`onclick="openStorageItem('${esc(row.ID)}')"`}>
+    <div class="card storage-card${pending?' card-pending':''}" data-card-key="${esc(row.ID)}" style="border-color:${color}; box-shadow:0 0 0 3px ${color}55;" ${pending?'':`onclick="openStorageItem('${escJs(row.ID)}')"`}>
       <div class="photo" style="background:${color}33;">${photo}</div>
       <div class="size-badge" style="background:${color}CC;">${esc(SIZE_SHORT_LABEL[row.Size]||row.Size)}</div>
       <div class="qty-badge">${need}</div>
@@ -2272,8 +2287,8 @@ function renderSidebar(){
   const storageAlertTypes = currentTab==='storage' ? new Set(cats.filter(typeHasStorageItems)) : null;
   let html = `<div class="side-type-label">${t('sidebarTypeLabel')}</div>`;
   html += cats.map(c=>`
-    <div class="side-cat ${categoryFilter===c?'active':''}${sidebarDrag && sidebarDrag.type===c?' dragging':''}${resupplyAlertTypes && resupplyAlertTypes.has(c)?' resupply-alert':''}${storageAlertTypes && storageAlertTypes.has(c)?' storage-alert':''}" data-type="${esc(c)}" style="font-size:${sidebarFontSize(c)}px;" onclick="${sidebarEditMode?'':`setCategory('${esc(c)}')`}">
-      ${sidebarCategoryLabel(c)}${sidebarEditMode?`<div class="drag-handle" onpointerdown="startSidebarDrag(event,'${esc(c)}')">⠿</div>`:''}
+    <div class="side-cat ${categoryFilter===c?'active':''}${sidebarDrag && sidebarDrag.type===c?' dragging':''}${resupplyAlertTypes && resupplyAlertTypes.has(c)?' resupply-alert':''}${storageAlertTypes && storageAlertTypes.has(c)?' storage-alert':''}" data-type="${esc(c)}" style="font-size:${sidebarFontSize(c)}px;" onclick="${sidebarEditMode?'':`setCategory('${escJs(c)}')`}">
+      ${sidebarCategoryLabel(c)}${sidebarEditMode?`<div class="drag-handle" onpointerdown="startSidebarDrag(event,'${escJs(c)}')">⠿</div>`:''}
     </div>`).join('');
   html += `<div class="side-editbtn" onclick="sidebarEditMode=!sidebarEditMode;render();">${sidebarEditMode?t('sidebarDone'):t('sidebarEdit')}</div>`;
   el.innerHTML = html;
@@ -2494,7 +2509,7 @@ function openDisplayCheck(key){
       </div>
     </div>
     <div class="sheet-actions" style="margin-top:16px;">
-      <button class="btn-check-toggle${isGroupChecked(g,locationFilter)?' on':''}" id="displayCheckToggle" onclick="toggleCheckedAndClose('${esc(key)}','${locationFilter}')"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 13 9.5 18.5 20 6"></polyline></svg></button>
+      <button class="btn-check-toggle${isGroupChecked(g,locationFilter)?' on':''}" id="displayCheckToggle" onclick="toggleCheckedAndClose('${escJs(key)}','${locationFilter}')"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 13 9.5 18.5 20 6"></polyline></svg></button>
       <button class="btn btn-confirm btn-wide3 btn-display-update" onclick="commitDisplayCheck()">${t('doneBtn')}</button>
     </div>
   `, 'display');
@@ -2863,7 +2878,7 @@ function openWarehouseItem(key){
         </div>
       </div>
       <div class="sheet-actions" style="margin-top:16px;">
-        <button class="btn-check-toggle${isGroupChecked(g,'WAREHOUSE')?' on':''}" onclick="toggleCheckedAndClose('${esc(key)}','WAREHOUSE')"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 13 9.5 18.5 20 6"></polyline></svg></button>
+        <button class="btn-check-toggle${isGroupChecked(g,'WAREHOUSE')?' on':''}" onclick="toggleCheckedAndClose('${escJs(key)}','WAREHOUSE')"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 13 9.5 18.5 20 6"></polyline></svg></button>
         <button class="btn btn-confirm btn-wide3 btn-request-submit" onclick="commitWarehouseUpdate()">${t('doneBtn')}</button>
       </div>
     `, 'display');
@@ -2907,7 +2922,7 @@ function openWarehouseItem(key){
     </div>
     </div>
     <div class="sheet-actions" style="margin-top:16px;">
-      <button class="btn-check-toggle${isGroupChecked(g,'WAREHOUSE')?' on':''}" onclick="toggleCheckedAndClose('${esc(key)}','WAREHOUSE')"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 13 9.5 18.5 20 6"></polyline></svg></button>
+      <button class="btn-check-toggle${isGroupChecked(g,'WAREHOUSE')?' on':''}" onclick="toggleCheckedAndClose('${escJs(key)}','WAREHOUSE')"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 13 9.5 18.5 20 6"></polyline></svg></button>
       <button class="btn btn-confirm btn-wide3 btn-request-submit" onclick="commitWarehouseUpdate()">${t('doneBtn')}</button>
     </div>
     </div>
@@ -3230,7 +3245,7 @@ function warehouseCardHtml(g){
   const pending = groupRowIds.some(id=>pendingSubmitIds.has(id));
   const checked = isGroupChecked(g, 'WAREHOUSE'); // its own dedicated Checked Warehouse column, independent of Tangle/Parkway/Bears
   return `
-    <div class="card${pending?' card-pending':''}${checked?' session-checked':''}" data-group-key="${esc(g.key)}" ${pending?'':`onclick="openWarehouseItem('${esc(g.key)}')"`}>
+    <div class="card${pending?' card-pending':''}${checked?' session-checked':''}" data-group-key="${esc(g.key)}" ${pending?'':`onclick="openWarehouseItem('${escJs(g.key)}')"`}>
       <div class="photo">${photo}</div>
       <div class="cap">${esc(g.name)}</div>
       ${pending?`<div class="action-spinner"><svg viewBox="0 0 24 24" width="68" height="68" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="12" cy="12" r="9" stroke-dasharray="26 32"/></svg></div>`:''}
@@ -3243,7 +3258,7 @@ function resupplyCardHtml(row, code, field){
   const color = SIZE_COLORS[row.Size] || '#DDD';
   const pending = pendingSubmitIds.has(String(row.ID));
   return `
-    <div class="card resupply-card${pending?' card-pending':''}" data-card-key="${esc(row.ID)}_${code}" style="border-color:${color}; box-shadow:0 0 0 3px ${color}55;" ${pending?'':`onclick="openResupplyItem('${esc(row.ID)}','${code}')"`}>
+    <div class="card resupply-card${pending?' card-pending':''}" data-card-key="${esc(row.ID)}_${code}" style="border-color:${color}; box-shadow:0 0 0 3px ${color}55;" ${pending?'':`onclick="openResupplyItem('${escJs(row.ID)}','${code}')"`}>
       <div class="photo">${photo}</div>
       <div class="size-badge" style="background:${color}CC;">${esc(SIZE_SHORT_LABEL[row.Size]||row.Size)}</div>
       <div class="qty-badge">${qty}</div>
@@ -3260,7 +3275,7 @@ function onHoldCardHtml(row){
   const color = SIZE_COLORS[row.Size] || '#DDD';
   const pending = pendingSubmitIds.has(String(row.ID));
   return `
-    <div class="card resupply-card${pending?' card-pending':''}" data-card-key="onhold_${esc(row.ID)}" style="border-color:${color}; box-shadow:0 0 0 3px ${color}55;" ${pending?'':`onclick="openOnHoldItem('${esc(row.ID)}')"`}>
+    <div class="card resupply-card${pending?' card-pending':''}" data-card-key="onhold_${esc(row.ID)}" style="border-color:${color}; box-shadow:0 0 0 3px ${color}55;" ${pending?'':`onclick="openOnHoldItem('${escJs(row.ID)}')"`}>
       <div class="photo">${photo}</div>
       <div class="size-badge" style="background:${color}CC;">${esc(SIZE_SHORT_LABEL[row.Size]||row.Size)}</div>
       <div class="qty-badge">${onHold}</div>
@@ -3680,7 +3695,7 @@ function openStorageItem(id){
             <input type="number" id="requestQty" value="${requestStart}" readonly>
             <button type="button" class="rq-plus" onclick="stepRequest(1)">+</button>
           </div>
-          <button class="btn-resupply" onclick="submitResupply('${esc(row.ID)}')">${t('requestBtn')}</button>
+          <button class="btn-resupply" onclick="submitResupply('${escJs(row.ID)}')">${t('requestBtn')}</button>
         </div>
       </div>
     </div>
@@ -3795,7 +3810,7 @@ function hatSubtypeFieldHtml(formPrefix, selectedSubtype){
   return `
     <label>${t('fieldSubtype')}</label>
     <div class="chiprow" style="flex-wrap:wrap;">
-      ${HAT_SUBTYPES.map(s=>`<div class="chip ${subtype===s?'on':''}" data-hat-subtype="${esc(s)}" onclick="selectHatSubtype('${formPrefix}','${esc(s)}')">${esc(s)}</div>`).join('')}
+      ${HAT_SUBTYPES.map(s=>`<div class="chip ${subtype===s?'on':''}" data-hat-subtype="${esc(s)}" onclick="selectHatSubtype('${formPrefix}','${escJs(s)}')">${esc(s)}</div>`).join('')}
     </div>
     <input type="hidden" id="${formPrefix}HatSubtype" value="${esc(subtype)}">
   `;
@@ -4503,12 +4518,12 @@ function openEditGroup(key){
     </div>
     <div class="sheet-actions">
       ${isActive
-        ? `<button class="btn btn-danger" onclick="confirmSetActive('${esc(key)}',false)">${t('deactivate')}</button>`
-        : `<button class="btn btn-ok" onclick="confirmSetActive('${esc(key)}',true)">${t('reactivate')}</button>`}
+        ? `<button class="btn btn-danger" onclick="confirmSetActive('${escJs(key)}',false)">${t('deactivate')}</button>`
+        : `<button class="btn btn-ok" onclick="confirmSetActive('${escJs(key)}',true)">${t('reactivate')}</button>`}
       <button class="btn btn-save" onclick="submitEditGroup()">${t('save')}</button>
     </div>
     ${isActive?'':`<div class="sheet-actions" style="margin-top:10px;">
-      <button class="btn btn-danger" style="flex:1;" onclick="confirmDeleteGroup('${esc(key)}')">${t('deleteItemBtn')}</button>
+      <button class="btn btn-danger" style="flex:1;" onclick="confirmDeleteGroup('${escJs(key)}')">${t('deleteItemBtn')}</button>
     </div>`}
   `, 'display');
 }
@@ -4572,13 +4587,13 @@ function confirmSetActive(key, makeActive){
     <div class="desc">${t('reactivateBody')}</div>
     <div class="sheet-actions">
       <button class="btn btn-ghost" onclick="closeSheet()">${t('cancel')}</button>
-      <button class="btn btn-ok" onclick="submitSetActive('${esc(key)}',true)">${t('reactivate')}</button>
+      <button class="btn btn-ok" onclick="submitSetActive('${escJs(key)}',true)">${t('reactivate')}</button>
     </div>` : `
     <h2>${t('deactivateTitle')} "${esc(g.name)}"?</h2>
     <div class="desc">${t('deactivateBody')}</div>
     <div class="sheet-actions">
       <button class="btn btn-ghost" onclick="closeSheet()">${t('cancel')}</button>
-      <button class="btn btn-danger" onclick="submitSetActive('${esc(key)}',false)">${t('deactivate')}</button>
+      <button class="btn btn-danger" onclick="submitSetActive('${escJs(key)}',false)">${t('deactivate')}</button>
     </div>`);
 }
 async function submitSetActive(key, makeActive){
@@ -4611,7 +4626,7 @@ function confirmDeleteGroup(key){
     <div class="desc">${t('deleteItemBody')}</div>
     <div class="sheet-actions">
       <button class="btn btn-ghost" onclick="closeSheet()">${t('cancel')}</button>
-      <button class="btn btn-danger" onclick="submitDeleteGroup('${esc(key)}')">${t('deleteItemBtn')}</button>
+      <button class="btn btn-danger" onclick="submitDeleteGroup('${escJs(key)}')">${t('deleteItemBtn')}</button>
     </div>`);
 }
 async function submitDeleteGroup(key){
@@ -4728,7 +4743,7 @@ function applyReorderModeToggle(){
         el.removeAttribute('onclick'); // tapping shouldn't open the item while reorder mode is on — only dragging should work
       }else{
         el.style.animationDelay = '';
-        el.setAttribute('onclick', "openGroup('" + esc(el.dataset.groupKey) + "')"); // matches cardHtml()'s own onclick exactly
+        el.setAttribute('onclick', 'openGroup(' + JSON.stringify(el.dataset.groupKey) + ')'); // matches cardHtml()'s own onclick exactly
       }
     });
   }
