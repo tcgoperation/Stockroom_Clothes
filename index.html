@@ -1460,14 +1460,28 @@ function showDeviceBlockedScreen(){
 // same hiccup, the screen is left showing stale data until something else
 // happens to trigger another refresh (or the app gets restarted, which is
 // exactly what was being reported). One retry closes most of that gap.
+// A request Google never answers would otherwise leave the app waiting forever.
+const API_GET_TIMEOUT_MS = 30000;
+async function fetchJsonWithTimeout(url){
+  const ctl = new AbortController();
+  const timer = setTimeout(()=>ctl.abort(), API_GET_TIMEOUT_MS);
+  try{
+    const res = await fetch(url,{method:'GET', signal:ctl.signal});
+    const text = await res.text();
+    try{ return JSON.parse(text); }
+    catch(e){ throw new Error('The Google script sent a web page instead of data. Check that the deployment access is set to Anyone.'); }
+  }catch(e){
+    if(e && e.name==='AbortError') throw new Error('The Google script did not answer within 30 seconds.');
+    throw e;
+  }finally{ clearTimeout(timer); }
+}
 async function apiGet(){
   if(!state.apiUrl) return {ok:false,error:'no-url'};
   for(let attempt=0; attempt<2; attempt++){
     try{
       const sep = state.apiUrl.indexOf('?')!==-1 ? '&' : '?';
       const url = state.apiUrl + sep + 'token=' + encodeURIComponent(getDeviceToken());
-      const res = await fetch(url,{method:'GET'});
-      const data = await res.json();
+      const data = await fetchJsonWithTimeout(url);
       if(data && data.unauthorized) await confirmUnauthorizedThenBlock();
       return data;
     }catch(e){
@@ -1500,8 +1514,7 @@ async function confirmUnauthorizedThenBlock(){
   try{
     const sep = state.apiUrl.indexOf('?')!==-1 ? '&' : '?';
     const url = state.apiUrl + sep + 'token=' + encodeURIComponent(getDeviceToken());
-    const res = await fetch(url,{method:'GET'});
-    const data = await res.json();
+    const data = await fetchJsonWithTimeout(url);
     if(data && data.unauthorized) showDeviceBlockedScreen();
   }catch(e){
     // Couldn't even confirm — don't block on an inconclusive check.
@@ -1518,10 +1531,25 @@ function hideInitialLoadingScreen(){
   const el = document.getElementById('initialLoadingScreen');
   if(el) el.remove();
 }
+// First load only: replaces the endless "Loading" with the reason and a retry.
+function showInitialLoadError(msg){
+  const el = document.getElementById('initialLoadingScreen');
+  if(!el || initialLoadResolved) return;
+  el.innerHTML = `
+    <div class="initial-loading-text">Could not load</div>
+    <div style="max-width:420px; padding:0 24px; text-align:center; color:#fff; font-size:14px; line-height:1.5; overflow-wrap:anywhere;">${esc(msg)}</div>
+    <button type="button" class="btn btn-primary" style="flex:none; padding:12px 24px;" onclick="location.reload()">Try again</button>`;
+}
 async function refresh(showToast){
   if(!state.apiUrl){ document.getElementById('lastSync').textContent=t('notConnected'); render(); hideInitialLoadingScreen(); return; }
   const myGeneration = ++refreshGeneration;
   const res = await apiGet();
+  if(res && res.unauthorized && !deviceBlocked){
+    // The approval re-check was inconclusive, so nothing was blocked. On the
+    // first load, ask again instead of leaving the loading screen up forever.
+    if(!initialLoadResolved && myGeneration === refreshGeneration) setTimeout(()=>refresh(false), 2000);
+    return;
+  }
   if(res && res.unauthorized) return; // body was already fully replaced by showDeviceBlockedScreen — nothing left here to safely update
   // Two refresh() calls can easily overlap — e.g. acting on two items in
   // quick succession each triggers its own refresh(). Apps Script/network
@@ -1532,6 +1560,7 @@ async function refresh(showToast){
   // to stale data. Only ever apply the response from the most recently
   // issued refresh(); anything older that arrives late is just discarded.
   if(myGeneration !== refreshGeneration) return;
+  if(!res.ok && !initialLoadResolved){ showInitialLoadError(res.error || 'Unknown error'); return; }
   if(res.ok){
     rows = res.items||[];
     typeSystemOverrides = res.typeSystems||{};
@@ -1541,7 +1570,8 @@ async function refresh(showToast){
     document.getElementById('lastSync').textContent = t('syncFailed');
     if(showToast) toast(t('couldNotReach'));
   }
-  render();
+  try{ render(); }
+  catch(e){ if(!initialLoadResolved){ showInitialLoadError('App error: ' + (e && e.message || e)); } throw e; }
   hideInitialLoadingScreen();
 }
 
@@ -4964,6 +4994,7 @@ const AUTO_POLL_BASE_MS = 30000;
 const AUTO_POLL_JITTER_MS = 15000;
 const autoPollIntervalMs = AUTO_POLL_BASE_MS + Math.floor(Math.random() * AUTO_POLL_JITTER_MS);
 setInterval(()=>{
+  if(!initialLoadResolved) return; // a poll must not discard a slow first load
   if(document.hidden || dragReorder || orderSaveLocked) return;
   // A recently-committed drag-reorder write and this poll's read are two
   // separate requests with no guaranteed instant consistency between them
